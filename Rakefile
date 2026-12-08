@@ -31,23 +31,6 @@ Find.find( @rakefile_dir ) do |path|
 end
 CLEAN_ENV_METHOD = Bundler.respond_to?(:with_unbundled_env) ? :with_unbundled_env : :with_clean_env
 
-# Runs a git command that needs the network, trying again when it fails.
-#
-# A single stalled or dropped connection would otherwise fail the whole
-# package build.  `cleanup` is removed before each new attempt, so a
-# half-finished clone doesn't block the next one.
-def git_with_retries(args, what, cleanup: nil, attempts: 3, wait: 5)
-  attempts.times do |attempt|
-    return if system('git', *args)
-
-    FileUtils.rm_rf(cleanup) if cleanup
-    raise "ERROR: could not #{what} after #{attempts} attempts" if attempt == attempts - 1
-
-    warn "WARNING: could not #{what} (attempt #{attempt + 1} of #{attempts}); trying again in #{wait} seconds"
-    sleep wait
-  end
-end
-
 desc 'Check out each r10k gem repository (uses build/sources.yaml)'
 task :checkout do
   deps['gems'].each do |gem,data|
@@ -58,11 +41,11 @@ task :checkout do
       # so look for the clone itself.
       unless File.directory?(File.join(gem, '.git'))
         source = data['repo'] || data['url']
-        git_with_retries(['clone', '-q', source, gem], "clone gem '#{gem}' from #{source}", cleanup: gem)
+        system('git', 'clone', '-q', source, gem) || raise("ERROR: could not clone gem '#{gem}' from #{source}")
       end
 
       Dir.chdir(gem) do
-        git_with_retries(['fetch', '-q'], "fetch gem '#{gem}'")
+        sh 'git fetch -q'
         checkout_attempts = [
           "git checkout -q #{data['version']} 2> /dev/null",
           "git checkout -q v#{data['version']} 2> /dev/null",
